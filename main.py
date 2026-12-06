@@ -93,8 +93,8 @@ os.makedirs(TEMPLATES_DIR, exist_ok=True)
 os.makedirs(ASSETS_DIR, exist_ok=True)
 
 TOKEN_CACHE_TTL = 21600
-ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "hasib")
-ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "plznijer")
+ADMIN_USERNAME = os.environ.get("ADMIN_USERNAME", "sifu")
+ADMIN_PASSWORD = os.environ.get("ADMIN_PASSWORD", "tomioka")
 
 # ==================== SECRET ADMIN COUPON (OWNER ONLY) ====================
 # Change this to your own secret code. This code unlocks the Admin Panel from the Coupon field.
