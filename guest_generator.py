@@ -11,6 +11,7 @@ import re
 import requests
 import string
 import random
+import secrets
 import json
 import time
 import os
@@ -264,12 +265,41 @@ def _save_device_entry(uid_key: str, device_id: str, client_ip: str, dev_tuple: 
             pass
 
 
+_GENERATED_NICKNAMES = set()
+_GENERATED_NICKNAMES_LOCK = threading.Lock()
+
+
+def _nickname_exists_in_saved_teams(candidate: str) -> bool:
+    teams_dir = os.path.join(CURRENT_DIR, "teams")
+    try:
+        for filename in os.listdir(teams_dir):
+            if not (filename.startswith("group_") and filename.endswith(".json")):
+                continue
+            try:
+                with open(os.path.join(teams_dir, filename), "r", encoding="utf-8") as f:
+                    team = json.load(f)
+                if any(str(a.get("nickname") or a.get("name") or "") == candidate for a in team.get("accounts", [])):
+                    return True
+            except Exception:
+                continue
+    except Exception:
+        pass
+    return False
+
+
 def generate_random_name(prefix: str = "Ꮪɪꜰᴀᴛㅤ") -> str:
-    """Build a branded nickname with a 5-character unique suffix (11 chars total)."""
-    clean_pfx = (prefix or "Ꮪɪꜰᴀᴛㅤ").strip()
+    """Build a unique 11-character branded nickname (5 random suffix chars)."""
+    clean_pfx = prefix if prefix else "Ꮪɪꜰᴀᴛㅤ"
     chars = string.ascii_uppercase + string.digits
-    suffix = "".join(random.choices(chars, k=5))
-    return f"{clean_pfx}{suffix}"
+    # 6-character prefix + 5-character suffix = 11 Unicode code points.
+    with _GENERATED_NICKNAMES_LOCK:
+        for _ in range(10000):
+            suffix = "".join(secrets.choice(chars) for _ in range(5))
+            candidate = f"{clean_pfx}{suffix}"
+            if candidate not in _GENERATED_NICKNAMES and not _nickname_exists_in_saved_teams(candidate):
+                _GENERATED_NICKNAMES.add(candidate)
+                return candidate
+    raise RuntimeError("Unable to generate a unique guest nickname")
 
 
 def generate_password() -> str:

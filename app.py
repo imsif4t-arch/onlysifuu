@@ -1,13 +1,12 @@
 # -*- coding: utf-8 -*-
 # ==============================================================================
 #  SIF4T X DIABLO — Master Web System & Core Automation
-#  Brand: JXE | Mode: Battle Royale (BR Rank Glory) | Architecture: AIOHTTP Web
+#  Brand: SIF4T X DIABLO | Mode: Battle Royale (BR Rank Glory) | Architecture: AIOHTTP Web
 # ==============================================================================
 
 import asyncio
 import base64
 import hashlib
-import hmac
 import itertools
 import json
 import os
@@ -83,8 +82,8 @@ GLORY_FILE = os.path.join(CURRENT_DIR, "glory.json")
 CLAN_HISTORY_FILE = os.path.join(CURRENT_DIR, "clan_history.json")
 USERS_FILE = os.path.join(CURRENT_DIR, "users.json")
 COUPONS_FILE = os.path.join(CURRENT_DIR, "coupons.json")
-OFFERWALL_CONFIG_FILE = os.path.join(CURRENT_DIR, "offerwall_config.json")
-OFFERWALL_TX_FILE = os.path.join(CURRENT_DIR, "offerwall_transactions.json")
+TELEGRAM_CONFIG_FILE = os.path.join(CURRENT_DIR, "telegram_config.json")
+DEFAULT_TELEGRAM_URL = "https://t.me/diablo_apis"
 NOTICES_FILE = os.path.join(CURRENT_DIR, "notices.json")
 TEAMS_DIR = os.path.join(CURRENT_DIR, "teams")
 TEMPLATES_DIR = os.path.join(CURRENT_DIR, "templates")
@@ -495,40 +494,24 @@ def save_coupons(coupons: dict):
     with open(COUPONS_FILE, "w", encoding="utf-8") as f:
         json.dump(coupons, f, indent=2)
 
-def load_offerwall_config() -> dict:
-    defaults = {"enabled": False, "public_key": "", "secret_key": "", "credit_multiplier": 1.0}
+def load_telegram_config() -> dict:
+    default = {"url": DEFAULT_TELEGRAM_URL}
     try:
-        with open(OFFERWALL_CONFIG_FILE, "r", encoding="utf-8") as f:
+        with open(TELEGRAM_CONFIG_FILE, "r", encoding="utf-8") as f:
             data = json.load(f)
-        return {**defaults, **(data if isinstance(data, dict) else {})}
+        url = str(data.get("url") or DEFAULT_TELEGRAM_URL).strip()
+        if not re.match(r"^https://t\.me/[A-Za-z0-9_+/-]+/?$", url):
+            url = DEFAULT_TELEGRAM_URL
+        return {"url": url}
     except Exception:
-        return defaults
+        return default
 
 
-def save_offerwall_config(config: dict) -> None:
-    tmp = OFFERWALL_CONFIG_FILE + ".tmp"
+def save_telegram_config(config: dict) -> None:
+    tmp = TELEGRAM_CONFIG_FILE + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(config, f, indent=2)
-    os.replace(tmp, OFFERWALL_CONFIG_FILE)
-
-
-def load_offerwall_transactions() -> dict:
-    try:
-        with open(OFFERWALL_TX_FILE, "r", encoding="utf-8") as f:
-            data = json.load(f)
-        return data if isinstance(data, dict) else {}
-    except Exception:
-        return {}
-
-
-def save_offerwall_transactions(data: dict) -> None:
-    tmp = OFFERWALL_TX_FILE + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, indent=2)
-    os.replace(tmp, OFFERWALL_TX_FILE)
-
-
-_offerwall_credit_lock = asyncio.Lock()
+    os.replace(tmp, TELEGRAM_CONFIG_FILE)
 
 
 def load_notices() -> list:
@@ -559,6 +542,41 @@ def _current_user(request):
     if not token or token not in _sessions:
         return None
     return _sessions[token]
+
+
+def _is_admin_session(session: Optional[dict]) -> bool:
+    return bool(session and session.get("is_admin"))
+
+
+def _team_is_owned(team: dict, session: dict) -> bool:
+    if _is_admin_session(session):
+        return True
+    username = str(session.get("username") or "").lower()
+    owner = str(team.get("owner_username") or "").lower()
+    if owner:
+        return owner == username
+    # Backward compatibility for older team files without owner_username:
+    # attribute the file to the closest matching launch record, never every
+    # account that happens to have launched the same public clan ID.
+    clan_id = str(team.get("clan_id") or "")
+    created_at = float(team.get("created_at") or 0)
+    matches = []
+    for candidate_username, user_rec in load_users().items():
+        for launch in user_rec.get("guilds", []):
+            launch_clan = str(launch.get("clan_id") or launch.get("guild_id") or "")
+            if launch_clan == clan_id:
+                matches.append((candidate_username, abs(float(launch.get("at") or 0) - created_at)))
+    if not matches:
+        return False
+    matches.sort(key=lambda item: item[1])
+    if len(matches) > 1 and matches[0][1] == matches[1][1]:
+        return False
+    return str(matches[0][0]).lower() == username
+
+
+def _cookie_secure(request) -> bool:
+    forwarded = request.headers.get("X-Forwarded-Proto", "").split(",")[0].strip().lower()
+    return forwarded == "https" or request.scheme == "https"
 
 
 # ==================== TEAMS STORAGE ====================
@@ -2455,7 +2473,17 @@ def _resolve_weekly_baseline(ch: dict, cur_t: int, cur_w: int) -> int:
 
 
 async def api_stats(request):
-    accs = list(bot_state.accounts.values())
+    session = _current_user(request)
+    all_teams = load_all_team_files()
+    if session:
+        visible_teams = [t for t in all_teams if _team_is_owned(t, session)]
+        visible_uids = {str(v) for t in visible_teams for a in t.get("accounts", []) for v in (a.get("uid"), a.get("account_id")) if v}
+        accs = [a for a in bot_state.accounts.values() if _is_admin_session(session) or str(a.get("uid") or "") in visible_uids or str(a.get("auth_uid") or "") in visible_uids]
+    else:
+        # The public index may show aggregate health, never account or guild records.
+        visible_teams = []
+        visible_uids = set()
+        accs = []
     online = sum(
         1 for a in accs
         if not a.get("is_paused")
@@ -2465,7 +2493,7 @@ async def api_stats(request):
     uptime = max(1, int(time.time() - bot_state.start_time))
     uptime_h = max(0.016, uptime / 3600.0)
     clan_hist = _load_clan_history()
-    teams_raw = load_all_team_files()
+    teams_raw = visible_teams
     clan_summaries = {}
     for cid in {str(t.get("clan_id") or "") for t in teams_raw if t.get("clan_id")}:
         ch = clan_hist.get(cid, {})
@@ -2528,9 +2556,9 @@ async def api_stats(request):
 
     data = {
         "accounts": enriched_accs,
-        "logs": bot_state.logs[-150:],
-        "total_accounts": len(enriched_accs),
-        "total_online": online,
+        "logs": bot_state.logs[-150:] if _is_admin_session(session) else [],
+        "total_accounts": len(enriched_accs) if session else len(bot_state.accounts),
+        "total_online": online if session else sum(1 for a in bot_state.accounts.values() if not a.get("is_paused") and any(k in str(a.get("status", "")).upper() for k in ("ONLINE", "IN_MATCH", "SEARCHING", "IN_TEAM", "JOINING", "CONNECTING"))),
         "total_matches": bot_state.total_matches,
         "total_matches_started": bot_state.matches_started,
         "total_active_matches": active_matches,
@@ -2543,11 +2571,11 @@ async def api_stats(request):
         "exp_per_hour": int(bot_state.total_exp_gained / uptime_h),
         "matches_per_hour": int(bot_state.matches_started / uptime_h),
         "creating": bot_state.creating,
-        "create_meta": bot_state.create_meta,
-        "create_progress": bot_state.create_progress[-30:],
+        "create_meta": bot_state.create_meta if _is_admin_session(session) else {"active": bot_state.creating, "stage_text": "Processing..." if bot_state.creating else "Idle"},
+        "create_progress": bot_state.create_progress[-30:] if _is_admin_session(session) else [],
         "team_size": sum(len(ts["peers"]) for ts in _team_states.values()),
         "max_concurrent_matches": br_engine.MAX_CONCURRENT_MATCHES,
-        "clans": clan_summaries,
+        "clans": clan_summaries if session else {},
     }
     return aiohttp.web.Response(
         text=json.dumps(data, default=str, ensure_ascii=False),
@@ -2557,6 +2585,8 @@ async def api_stats(request):
 
 
 async def api_state(request):
+    if not _is_admin_session(_current_user(request)):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"}, status=401)
     data = {
         "creating": bot_state.creating,
         "create_meta": bot_state.create_meta,
@@ -2568,11 +2598,12 @@ async def api_state(request):
 
 
 async def api_progress(request):
-    return aiohttp.web.json_response({
-        "creating": bot_state.creating,
-        "create_meta": bot_state.create_meta,
-        "create_progress": bot_state.create_progress[-50:],
-    })
+    session = _current_user(request)
+    if not session:
+        return aiohttp.web.json_response({"ok": False, "error": "Not authenticated"}, status=401)
+    if _is_admin_session(session):
+        return aiohttp.web.json_response({"creating": bot_state.creating, "create_meta": bot_state.create_meta, "create_progress": bot_state.create_progress[-50:]})
+    return aiohttp.web.json_response({"creating": bot_state.creating, "create_meta": {"active": bot_state.creating, "stage_text": "Processing..." if bot_state.creating else "Idle"}, "create_progress": []})
 
 
 async def api_logs_clear(request):
@@ -2751,7 +2782,7 @@ async def api_login(request):
     tok = _make_session_token()
     _sessions[tok] = {"username": u, "is_admin": user_rec.get("is_admin", False)}
     resp = aiohttp.web.json_response({"ok": True, "is_admin": user_rec.get("is_admin", False)})
-    resp.set_cookie("session", tok, max_age=86400 * 7, httponly=True)
+    resp.set_cookie("session", tok, max_age=86400 * 7, httponly=True, secure=_cookie_secure(request), samesite="Lax", path="/")
     return resp
 
 
@@ -2760,7 +2791,7 @@ async def api_logout(request):
     if tok and tok in _sessions:
         del _sessions[tok]
     resp = aiohttp.web.json_response({"ok": True})
-    resp.del_cookie("session")
+    resp.del_cookie("session", path="/")
     return resp
 
 
@@ -2828,7 +2859,10 @@ async def api_start_guild(request):
 
 
 async def api_teams(request):
-    teams = load_all_team_files()
+    session = _current_user(request)
+    if not session:
+        return aiohttp.web.json_response({"ok": False, "error": "Not authenticated"}, status=401)
+    teams = [t for t in load_all_team_files() if _team_is_owned(t, session)]
     hist = _load_clan_history()
     now = time.time()
     first_sync_clans = set()
@@ -2966,6 +3000,9 @@ async def api_teams(request):
 
 
 async def api_team_delete(request):
+    session = _current_user(request)
+    if not session:
+        return aiohttp.web.json_response({"ok": False, "error": "Not authenticated"}, status=401)
     body = await request.json()
     group_id = str(body.get("group_id") or "").strip()
     clan_id = str(body.get("clan_id") or "").strip()
@@ -2981,6 +3018,8 @@ async def api_team_delete(request):
                         d = json.load(f)
                     tgid = str(d.get("group_id") or d.get("clan_id") or "")
                     tcid = str(d.get("clan_id") or "")
+                    if not _team_is_owned(d, session):
+                        continue
                     if group_id:
                         if tgid == group_id or fname == f"group_{group_id}.json":
                             paths.append(fp)
@@ -3061,6 +3100,9 @@ def _restart_team_accounts(t: dict) -> int:
 
 async def api_team_action(request):
     try:
+        session = _current_user(request)
+        if not session:
+            return aiohttp.web.json_response({"ok": False, "error": "Not authenticated"}, status=401)
         body = await request.json()
         group_id = str(body.get("group_id") or "").strip()
         clan_id = str(body.get("clan_id") or "").strip()
@@ -3069,6 +3111,8 @@ async def api_team_action(request):
             return aiohttp.web.json_response({"ok": False, "error": "Invalid action"})
         target_teams = []
         for t in load_all_team_files():
+            if not _team_is_owned(t, session):
+                continue
             tgid = str(t.get("group_id") or t.get("clan_id") or "")
             tcid = str(t.get("clan_id") or "")
             if group_id and tgid == group_id:
@@ -3134,6 +3178,7 @@ async def api_squad_info(request):
         return aiohttp.web.json_response({"ok": False, "error": "clan_id or group_id is required"})
     bots = []
     token_cache = _load_token_cache()
+    found_team = False
     for t in load_all_team_files():
         tgid = str(t.get("group_id") or t.get("clan_id") or "")
         tcid = str(t.get("clan_id") or "")
@@ -3142,6 +3187,9 @@ async def api_squad_info(request):
                 continue
         elif clan_id and tcid != clan_id:
             continue
+        if not _team_is_owned(t, s):
+            continue
+        found_team = True
         for a in t.get("accounts", []):
             auth_uid = str(a.get("uid", "")).strip()
             account_id = str(a.get("account_id", "")).strip()
@@ -3157,6 +3205,8 @@ async def api_squad_info(request):
                 "level": int(acc_info.get("level") or a.get("level") or 2),
                 "region": str(acc_info.get("region") or t.get("region") or "BD"),
             })
+    if not found_team:
+        return aiohttp.web.json_response({"ok": False, "error": "Squad not found or forbidden"}, status=404)
     return aiohttp.web.json_response({"ok": True, "clan_id": clan_id, "group_id": group_id, "bots": bots})
 
 
@@ -3529,7 +3579,12 @@ async def fetch_clan_info_live(clan_id: str, region: str = "BD", force: bool = F
 
 
 async def api_clan_info(request):
+    session = _current_user(request)
+    if not session:
+        return aiohttp.web.json_response({"ok": False, "error": "Not authenticated"}, status=401)
     clan_id = str(request.rel_url.query.get("clan_id", "")).strip()
+    if not _is_admin_session(session) and not any(str(t.get("clan_id") or "") == clan_id and _team_is_owned(t, session) for t in load_all_team_files()):
+        return aiohttp.web.json_response({"ok": False, "error": "Forbidden"}, status=403)
     region = str(request.rel_url.query.get("region", "BD")).strip() or "BD"
     force = request.rel_url.query.get("refresh") in ("1", "true", "yes")
     data = await fetch_clan_info_live(clan_id, region=region, force=force)
@@ -3538,8 +3593,8 @@ async def api_clan_info(request):
 
 async def api_clan_reset_baseline(request):
     s = _current_user(request)
-    if not s:
-        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"})
+    if not _is_admin_session(s):
+        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"}, status=401)
     body = await request.json()
     cid = str(body.get("clan_id") or "").strip()
     region = str(body.get("region") or "BD").strip() or "BD"
@@ -3562,167 +3617,29 @@ async def api_clan_reset_baseline(request):
     return aiohttp.web.json_response(data)
 
 
-# Offerwall.me Free Credit Integration
-async def api_user_free_credit_status(request):
+# Telegram Free Credit configuration
+async def api_user_telegram_link(request):
     session = _current_user(request)
     if not session or session.get("is_admin"):
         return aiohttp.web.json_response({"ok": False, "error": "Not logged in"}, status=401)
-    users = load_users()
-    user = users.get(session["username"], {})
-    last = float(user.get("free_credit_last_at", 0) or 0)
-    now = time.time()
-    remaining = max(0, int(last + 3600 - now)) if last else 0
-    cfg = load_offerwall_config()
-    return aiohttp.web.json_response({
-        "ok": True,
-        "enabled": bool(cfg.get("enabled") and cfg.get("public_key") and cfg.get("secret_key")),
-        "available": remaining <= 0,
-        "cooldown_until": (last + 3600) if remaining else 0,
-        "remaining_seconds": remaining,
-    })
+    return aiohttp.web.json_response({"ok": True, "url": load_telegram_config()["url"]})
 
 
-async def api_user_free_credit_start(request):
+async def api_admin_telegram_link(request):
     session = _current_user(request)
-    if not session or session.get("is_admin"):
-        return aiohttp.web.json_response({"ok": False, "error": "Please login with a user account"}, status=401)
-    cfg = load_offerwall_config()
-    if not (cfg.get("enabled") and cfg.get("public_key") and cfg.get("secret_key")):
-        return aiohttp.web.json_response({"ok": False, "error": "Free Credit is not configured yet. Please try again later."}, status=503)
-    username = session["username"]
-    users = load_users()
-    user = users.get(username)
-    if not user:
-        return aiohttp.web.json_response({"ok": False, "error": "User not found"}, status=404)
-    now = int(time.time())
-    last = float(user.get("free_credit_last_at", 0) or 0)
-    cooldown_until = int(last + 3600) if last else 0
-    if cooldown_until > now:
-        return aiohttp.web.json_response({"ok": False, "error": "Please wait before your next Free Credit task.", "cooldown_until": cooldown_until, "remaining_seconds": cooldown_until-now}, status=429)
-
-    public_key = str(cfg["public_key"]).strip()
-    secret_key = str(cfg["secret_key"])
-    identity_expires = str(now + 3600)
-    message = "offerwall-user-v1\n" + public_key + "\n" + username + "\n" + identity_expires
-    identity_signature = hmac.new(secret_key.encode("utf-8"), message.encode("utf-8"), hashlib.sha256).hexdigest()
-    from urllib.parse import quote
-    offer_url = (
-        "https://offerwall.me/offerwall/" + quote(public_key, safe="") + "/" + quote(username, safe="")
-        + "?identityExpires=" + identity_expires + "&identitySignature=" + identity_signature
-    )
-    return aiohttp.web.json_response({"ok": True, "url": offer_url, "expires": int(identity_expires)})
-
-
-async def api_offerwall_postback(request):
-    cfg = load_offerwall_config()
-    if not cfg.get("secret_key"):
-        return aiohttp.web.Response(text="not configured", status=503)
-    params = dict(request.query)
-    if request.method == "POST":
-        try:
-            post_data = await request.post()
-            params.update({k: str(v) for k, v in post_data.items()})
-        except Exception:
-            pass
-    user_id = str(params.get("subId", ""))
-    trans_id = str(params.get("transId", ""))
-    reward_raw = str(params.get("reward", ""))
-    signature = str(params.get("signature", "")).lower()
-    status = str(params.get("status", "1"))
-    if not user_id or not trans_id or not reward_raw or not signature:
-        return aiohttp.web.Response(text="missing parameters", status=400)
-    expected = hashlib.md5((user_id + trans_id + reward_raw + str(cfg["secret_key"])).encode("utf-8")).hexdigest()
-    if not hmac.compare_digest(expected, signature):
-        return aiohttp.web.Response(text="invalid signature", status=403)
-    try:
-        reward_value = float(reward_raw)
-        if reward_value <= 0 or reward_value != reward_value or reward_value == float("inf"):
-            raise ValueError()
-        credits = max(0, int(round(reward_value * float(cfg.get("credit_multiplier", 1.0) or 1.0))))
-    except Exception:
-        return aiohttp.web.Response(text="invalid reward", status=400)
-    if credits <= 0:
-        return aiohttp.web.Response(text="zero reward", status=400)
-
-    async with _offerwall_credit_lock:
-        txs = load_offerwall_transactions()
-        users = load_users()
-        existing = txs.get(trans_id)
-        if status == "2":
-            if existing and existing.get("status") == "credited" and not existing.get("reversed"):
-                uname = existing.get("username")
-                if uname in users:
-                    users[uname]["credits"] = max(0, int(users[uname].get("credits", 0)) - int(existing.get("credits", 0)))
-                    save_users(users)
-                existing["reversed"] = True
-                existing["reversed_at"] = time.time()
-                existing["status"] = "reversed"
-                txs[trans_id] = existing
-                save_offerwall_transactions(txs)
-            return aiohttp.web.Response(text="ok")
-        if status != "1":
-            return aiohttp.web.Response(text="ignored")
-        if existing:
-            return aiohttp.web.Response(text="ok")
-        if user_id not in users:
-            txs[trans_id] = {"username": user_id, "credits": 0, "status": "unknown_user", "created": time.time(), "offer_name": params.get("offer_name", "")}
-            save_offerwall_transactions(txs)
-            return aiohttp.web.Response(text="ok")
-        user = users[user_id]
-        now = time.time()
-        last = float(user.get("free_credit_last_at", 0) or 0)
-        if last and now < last + 3600:
-            txs[trans_id] = {"username": user_id, "credits": 0, "status": "ignored_cooldown", "created": now, "offer_name": params.get("offer_name", "")}
-            save_offerwall_transactions(txs)
-            return aiohttp.web.Response(text="ok")
-        user["credits"] = int(user.get("credits", 0)) + credits
-        user["free_credit_last_at"] = now
-        save_users(users)
-        txs[trans_id] = {
-            "username": user_id, "credits": credits, "status": "credited", "created": now,
-            "offer_name": str(params.get("offer_name", "")), "offer_type": str(params.get("offer_type", "")),
-            "payout": str(params.get("payout", "")), "country": str(params.get("country", "")),
-        }
-        save_offerwall_transactions(txs)
-    return aiohttp.web.Response(text="ok")
-
-
-# Admin Panel APIs
-async def api_admin_offerwall_settings(request):
-    session = _current_user(request)
-    if not session or not session.get("is_admin"):
+    if not _is_admin_session(session):
         return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"}, status=401)
-    cfg = load_offerwall_config()
     if request.method == "GET":
-        forwarded_proto = request.headers.get("X-Forwarded-Proto", request.scheme).split(",")[0].strip()
-        host = request.headers.get("X-Forwarded-Host", request.host).split(",")[0].strip()
-        return aiohttp.web.json_response({
-            "ok": True, "enabled": bool(cfg.get("enabled")), "public_key": cfg.get("public_key", ""),
-            "secret_configured": bool(cfg.get("secret_key")), "credit_multiplier": cfg.get("credit_multiplier", 1.0),
-            "postback_url": f"{forwarded_proto}://{host}/api/offerwall/postback",
-        })
-    body = await request.json()
-    public_key = str(body.get("public_key", "")).strip()
-    secret_key = str(body.get("secret_key", "")).strip() or str(cfg.get("secret_key", ""))
+        return aiohttp.web.json_response({"ok": True, "url": load_telegram_config()["url"]})
     try:
-        multiplier = float(body.get("credit_multiplier", 1) or 1)
-        if multiplier <= 0 or multiplier > 100000:
-            raise ValueError()
+        body = await request.json()
+        url = str(body.get("url") or "").strip()
+        if not re.match(r"^https://t\.me/[A-Za-z0-9_+/-]+/?$", url):
+            return aiohttp.web.json_response({"ok": False, "error": "Enter a valid https://t.me/ link"}, status=400)
+        save_telegram_config({"url": url})
+        return aiohttp.web.json_response({"ok": True, "url": url})
     except Exception:
-        return aiohttp.web.json_response({"ok": False, "error": "Credit multiplier must be greater than 0"}, status=400)
-    cfg.update({"enabled": bool(body.get("enabled")), "public_key": public_key, "secret_key": secret_key, "credit_multiplier": multiplier})
-    save_offerwall_config(cfg)
-    return aiohttp.web.json_response({"ok": True, "secret_configured": bool(secret_key)})
-
-
-async def api_admin_offerwall_history(request):
-    session = _current_user(request)
-    if not session or not session.get("is_admin"):
-        return aiohttp.web.json_response({"ok": False, "error": "Unauthorized"}, status=401)
-    txs = load_offerwall_transactions()
-    rows = [{"transaction_id": k, **v} for k, v in txs.items()]
-    rows.sort(key=lambda x: x.get("created", 0), reverse=True)
-    return aiohttp.web.json_response({"ok": True, "transactions": rows[:500]})
+        return aiohttp.web.json_response({"ok": False, "error": "Invalid request"}, status=400)
 
 
 async def api_admin_login(request):
@@ -3733,7 +3650,7 @@ async def api_admin_login(request):
         token = _make_session_token()
         _sessions[token] = {"username": "__admin__", "is_admin": True, "created": time.time()}
         resp = aiohttp.web.json_response({"ok": True})
-        resp.set_cookie("session", token, max_age=86400, httponly=True, samesite="Lax")
+        resp.set_cookie("session", token, max_age=86400, httponly=True, secure=_cookie_secure(request), samesite="Lax", path="/")
         return resp
     except Exception as e:
         return aiohttp.web.json_response({"ok": False, "error": str(e)})
@@ -4088,9 +4005,7 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/auth/logout", api_logout)
     app.router.add_get("/api/auth/me", api_me)
     app.router.add_post("/api/user/redeem", api_redeem)
-    app.router.add_get("/api/user/free-credit/status", api_user_free_credit_status)
-    app.router.add_post("/api/user/free-credit/start", api_user_free_credit_start)
-    app.router.add_route("*", "/api/offerwall/postback", api_offerwall_postback)
+    app.router.add_get("/api/user/telegram-link", api_user_telegram_link)
     app.router.add_post("/api/user/start_guild", api_start_guild)
     app.router.add_post("/api/user/change_password", api_change_password)
     app.router.add_get("/api/user/squad_info", api_squad_info)
@@ -4115,8 +4030,7 @@ def create_web_app() -> aiohttp.web.Application:
     app.router.add_post("/api/admin/settings", api_admin_settings)
     app.router.add_post("/api/admin/bulk", api_admin_bulk_action)
     app.router.add_get("/api/admin/logs", api_admin_logs)
-    app.router.add_route("*", "/api/admin/offerwall/settings", api_admin_offerwall_settings)
-    app.router.add_get("/api/admin/offerwall/history", api_admin_offerwall_history)
+    app.router.add_route("*", "/api/admin/telegram-link", api_admin_telegram_link)
 
     return app
 

@@ -1,11 +1,8 @@
 {
-  "SIF4Tx500-GLORY": {
-    "credits": 500,
-    "created": 1796842174.1604254,
-    "used_by": null
-  },
-  "SIF4Tx50-WELCOME": {
-    "credits": 50,
-    "created": 1796842174.1604347,
-    "used_by": null
+  "SIF4T-85C97F08": {
+    "credits": 4,
+    "created": 1797054123.7573566,
+    "used_by": "sif4t",
+    "used_at": 1797054197.251172
   }
+}
