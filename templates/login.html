@@ -2,7 +2,6 @@
 <html lang="en">
 <head>
     <head>
-<meta name="offerwall-verification" content="6b1a1004ca51e050a6e0677c">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SIF4T X DIABLO — Sign In</title>
@@ -210,14 +209,14 @@ async function submitForm(e){
 
     try{
         const r = await fetch("/api/auth/" + mode, {
-            method:"POST", headers:{"Content-Type":"application/json"},
+            method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"},
             body: JSON.stringify({username, password})
         });
         const d = await r.json();
         if(d.ok){
             if(mode === "register"){
                 const r2 = await fetch("/api/auth/login", {
-                    method:"POST", headers:{"Content-Type":"application/json"},
+                    method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"},
                     body: JSON.stringify({username, password})
                 });
                 const d2 = await r2.json();
@@ -230,5 +229,6 @@ async function submitForm(e){
     }catch(ex){ err.innerText = "Network error"; }
 }
 </script>
+
 </body>
 </html>

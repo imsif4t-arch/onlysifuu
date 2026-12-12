@@ -346,7 +346,7 @@ body:before{background-image:none!important;opacity:0!important}
 
     <div class="admin-intro"><div><div class="intro-kicker">SIF4T X DIABLO · ADMINISTRATION</div><div class="intro-title">Welcome to your control room</div><div class="intro-copy">Manage users, credits, notices, and launches from one place.</div></div><div class="admin-tools"><input id="admin-search" class="admin-search" type="search" placeholder="Search users, coupons, history…" aria-label="Search admin records"><button class="btn btn-gold" id="refresh-admin" type="button" onclick="manualRefreshAdmin()"><i class="fa-solid fa-rotate"></i> Refresh data</button></div></div>
 
-    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#free-credit"><i class="fa-solid fa-gift"></i>Free Credit</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
+    <nav class="admin-nav" aria-label="Admin sections"><a class="active" href="#overview"><i class="fa-solid fa-chart-pie"></i>Overview</a><a href="#squads"><i class="fa-solid fa-server"></i>Live Squads</a><a href="#logs"><i class="fa-solid fa-terminal"></i>Live Logs</a><a href="#tools"><i class="fa-solid fa-wand-magic-sparkles"></i>Quick tools</a><a href="#engine"><i class="fa-solid fa-sliders"></i>Engine</a><a href="#free-credit"><i class="fa-brands fa-telegram"></i>Free Credit By Telegram</a><a href="#coupons"><i class="fa-solid fa-ticket"></i>Coupons</a><a href="#users"><i class="fa-solid fa-users"></i>Users</a><a href="#history"><i class="fa-solid fa-clock-rotate-left"></i>History</a></nav>
 
     <!-- Master Quick Controls -->
     <div class="adm-bulk-bar">
@@ -446,22 +446,13 @@ body:before{background-image:none!important;opacity:0!important}
     </div>
 
     <div class="card section-card" id="free-credit">
-        <div class="card-head"><div class="card-ic"><i class="fa-solid fa-gift"></i></div><div class="card-title">Free Credit · Offerwall.me</div></div>
+        <div class="card-head"><div class="card-ic"><i class="fa-brands fa-telegram"></i></div><div class="card-title">Free Credit By Telegram</div></div>
         <div class="card-body">
-            <div class="info"><i class="fa-solid fa-shield-halved"></i><div>Enter your Offerwall.me placement credentials. The private secret is stored server-side and is never sent to the user dashboard. Set the placement currency to Credits in Offerwall.me.</div></div>
-            <div class="field"><label>Public API Key</label><input id="ow-public-key" type="text" placeholder="Offerwall.me public API key" autocomplete="off"></div>
-            <div class="field"><label>Private Secret Key</label><input id="ow-secret-key" type="password" placeholder="Leave blank to keep the saved secret" autocomplete="new-password"></div>
-            <div class="eng-grid">
-                <div class="field"><label>Credit Multiplier</label><input id="ow-multiplier" type="number" min="0.01" step="0.01" value="1"></div>
-                <label style="display:flex;align-items:center;gap:9px;color:#f2f2f2;font-size:12px"><input id="ow-enabled" type="checkbox" style="width:18px;height:18px"> Enable Free Credit</label>
-            </div>
-            <div class="field"><label>Publisher Postback URL (copy this into Offerwall.me)</label><input id="ow-postback-url" type="text" readonly></div>
-            <button class="btn btn-gold" type="button" onclick="copyOfferwallPostback()" style="width:100%;justify-content:center;margin-bottom:9px"><i class="fa-solid fa-copy"></i> Copy Postback URL</button>
-            <button class="btn btn-violet" type="button" onclick="saveOfferwallSettings()" style="width:100%;justify-content:center"><i class="fa-solid fa-floppy-disk"></i> Save Offerwall Settings</button>
-            <div id="ow-msg" class="msg"></div>
+            <div class="info"><i class="fa-solid fa-circle-info"></i><div>Set the Telegram link shown on the User Dashboard. Changes are saved to the project database file.</div></div>
+            <div class="field"><label>Telegram Link</label><input id="telegram-link" type="url" value="https://t.me/diablo_apis" placeholder="https://t.me/diablo_apis" autocomplete="url"></div>
+            <button class="btn btn-violet" type="button" onclick="saveTelegramLink()" style="width:100%;justify-content:center"><i class="fa-solid fa-floppy-disk"></i> Save Telegram Link</button>
+            <div id="telegram-link-msg" class="msg"></div>
         </div>
-        <div class="card-head" style="border-top:1px solid rgba(255,255,255,.08);margin-top:8px"><div class="card-ic"><i class="fa-solid fa-list-check"></i></div><div class="card-title">Free Credit Task History</div><button class="adm-chip-btn" type="button" onclick="loadOfferwallHistory()"><i class="fa-solid fa-rotate"></i>Refresh</button></div>
-        <div class="scroll" id="ow-history-box"><div class="empty"><i class="fa-solid fa-gift"></i>No task history</div></div>
     </div>
 
     <div class="card section-card" id="logs">
@@ -537,7 +528,7 @@ async function submitPw(e){
     loginButton.disabled = true;
     loginButton.innerHTML = '<i class="fa-solid fa-circle-notch fa-spin"></i> Verifying access';
     try{
-        const r = await fetch("/api/admin/login", {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({password: pw})});
+        const r = await fetch("/api/admin/login", {method:"POST", credentials:"same-origin", headers:{"Content-Type":"application/json"}, body: JSON.stringify({password: pw})});
         const d = await r.json();
         if(d.ok){ showAdminContent(); }
         else { err.innerText = d.error || "Wrong password"; }
@@ -561,12 +552,12 @@ function showAdminContent(){
 }
 
 async function refreshAll(){
-    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadUsers(); loadNotices(); loadHistory(); loadOfferwallSettings(); loadOfferwallHistory();
+    loadStats(); loadSquads(); loadLogs(); loadEngineSettings(); loadCoupons(); loadUsers(); loadNotices(); loadHistory(); loadTelegramLink();
 }
 
 async function checkSession(){
     try{
-        const r = await fetch("/api/auth/me");
+        const r = await fetch("/api/auth/me",{credentials:"same-origin"});
         const d = await r.json();
         if(d.ok && d.is_admin) showAdminContent();
     }catch(e){}
@@ -698,34 +689,21 @@ async function saveEngineSettings(){
     }catch(e){ toast("Network error", "error"); }
 }
 
-async function loadOfferwallSettings(){
+async function loadTelegramLink(){
     try{
-        const r=await fetch("/api/admin/offerwall/settings"), d=await r.json();
-        if(!d.ok) return;
-        const set=(id,v)=>{const el=document.getElementById(id);if(el && document.activeElement!==el) el.value=v;};
-        set("ow-public-key",d.public_key||""); set("ow-multiplier",d.credit_multiplier||1); set("ow-postback-url",d.postback_url||"");
-        const enabled=document.getElementById("ow-enabled"); if(enabled) enabled.checked=!!d.enabled;
-        const secret=document.getElementById("ow-secret-key"); if(secret && document.activeElement!==secret) secret.placeholder=d.secret_configured?"Secret saved — leave blank to keep it":"Enter private secret key";
+        const r=await fetch("/api/admin/telegram-link",{credentials:"same-origin"}),d=await r.json();
+        if(d.ok) document.getElementById("telegram-link").value=d.url||"https://t.me/diablo_apis";
     }catch(e){}
 }
-async function saveOfferwallSettings(){
-    const payload={public_key:document.getElementById("ow-public-key").value.trim(),secret_key:document.getElementById("ow-secret-key").value.trim(),credit_multiplier:parseFloat(document.getElementById("ow-multiplier").value||"1"),enabled:document.getElementById("ow-enabled").checked};
-    const msg=document.getElementById("ow-msg");
+async function saveTelegramLink(){
+    const url=document.getElementById("telegram-link").value.trim();
+    const msg=document.getElementById("telegram-link-msg");
     try{
-        const r=await fetch("/api/admin/offerwall/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)}),d=await r.json();
-        if(d.ok){msg.className="msg ok";msg.innerText="Offerwall settings saved. Configure the copied postback URL in your Offerwall.me placement.";document.getElementById("ow-secret-key").value="";loadOfferwallSettings();toast("Free Credit settings saved","success");}
-        else{msg.className="msg err";msg.innerText=d.error||"Could not save settings";}
-    }catch(e){msg.className="msg err";msg.innerText="Network error";}
-}
-function copyOfferwallPostback(){const v=document.getElementById("ow-postback-url").value;if(!v){toast("Save or refresh settings first","error");return;}navigator.clipboard?.writeText(v).then(()=>toast("Postback URL copied","success")).catch(()=>{document.getElementById("ow-postback-url").select();document.execCommand("copy");toast("Postback URL copied","success");});}
-async function loadOfferwallHistory(){
-    try{
-        const r=await fetch("/api/admin/offerwall/history"),d=await r.json();
-        const box=document.getElementById("ow-history-box"); if(!box||!d.ok)return;
-        const rows=d.transactions||[];
-        if(!rows.length){box.innerHTML='<div class="empty"><i class="fa-solid fa-gift"></i>No task history yet</div>';return;}
-        box.innerHTML=rows.map(x=>{const when=x.created?new Date(x.created*1000).toLocaleString():"—";return `<div class="row"><div style="flex:1;min-width:160px"><div class="user-name">@${esc(x.username||"unknown")} · ${esc(x.offer_name||"Offer")}</div><div class="row-meta">${esc(x.transaction_id)} · ${esc(when)} · ${esc(x.status||"")}</div></div><div class="adm-acts"><b style="color:${x.status==='credited'?'#22c55e':'#aaa'}">+${Number(x.credits||0)} cr</b></div></div>`;}).join("");
-    }catch(e){}
+        const r=await fetch("/api/admin/telegram-link",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})});
+        const d=await r.json();
+        if(d.ok){msg.className="msg ok";msg.innerText="Telegram link saved successfully.";toast("Telegram link updated","success");}
+        else{msg.className="msg err";msg.innerText=d.error||"Could not save link.";}
+    }catch(e){msg.className="msg err";msg.innerText="Network error.";}
 }
 
 async function createNotice(){
@@ -1002,7 +980,7 @@ async function manualRefreshAdmin(){
 }
 
 async function logout(){
-    await fetch("/api/auth/logout", {method:"POST"});
+    await fetch("/api/auth/logout", {method:"POST",credentials:"same-origin"});
     location.href = "/sif4txadmin";
 }
 
@@ -1012,5 +990,7 @@ document.getElementById("pw-toggle").addEventListener("click",()=>{
     password.type=visible?"text":"password";button.setAttribute("aria-pressed",String(visible));button.setAttribute("aria-label",visible?"Hide password":"Show password");button.innerHTML=visible?'<i class="fa-solid fa-eye-slash"></i>':'<i class="fa-solid fa-eye"></i>';
 });
 </script>
+
+<footer style="position:relative;z-index:2;text-align:center;padding:20px 12px 26px;color:#888;font-size:12px">Make By SIF4T Team DIABLO · <a href="https://t.me/diablo_apis" target="_blank" rel="noopener noreferrer" style="color:#229ED9;text-decoration:none"><i class="fa-brands fa-telegram"></i> Join Telegram</a></footer>
 </body>
 </html>

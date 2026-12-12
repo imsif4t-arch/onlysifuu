@@ -1,7 +1,6 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta name="offerwall-verification" content="6b1a1004ca51e050a6e0677c">
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>SIF4T X DIABLO — Panel</title>
@@ -39,7 +38,7 @@ body{padding-bottom:90px}
 /* Main */
 .shell{max-width:560px;margin:0 auto;padding:16px}
 
-/* Buy Credits */
+/* Credit UI */
 .buy-banner{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:14px 16px;border-radius:14px;background:linear-gradient(135deg,#1a1408,#0f0c04);border:1px solid #3d2e0a;margin-bottom:14px;cursor:pointer}
 .buy-banner:hover{border-color:var(--gold)}
 .bb-left{display:flex;align-items:center;gap:10px}
@@ -797,18 +796,6 @@ body{position:relative!important;overscroll-behavior:none!important;padding:0!im
 
     <!-- HOME -->
     <div class="tab-page active" id="page-home">
-        <div class="buy-banner" onclick="openBuyCredits()">
-            <div class="bb-left">
-                <div class="bb-ic"><i class="fa-solid fa-cart-shopping"></i></div>
-                <div>
-                    <div class="bb-title">Buy Credits</div>
-                    <div class="bb-sub"><span><b>Basic</b> $1.00</span><span><b>Premium</b> $20.00</span></div>
-                </div>
-            </div>
-            <i class="fa-solid fa-chevron-down bb-arrow"></i>
-        </div>
-
-
         <div class="card">
             <div class="groups-head">
                 <div class="gh-l"><div class="card-ic"><i class="fa-solid fa-folder-open"></i></div>
@@ -853,10 +840,11 @@ body{position:relative!important;overscroll-behavior:none!important;padding:0!im
             <div id="redeem-msg" class="msg"></div>
         </div>
         <div class="card" style="margin-top:14px">
-            <div class="card-head"><div class="card-ic"><i class="fa-solid fa-gift"></i></div><div class="card-title">Free Credit</div></div>
-            <div style="color:var(--muted,#999);font-size:12px;line-height:1.6;margin:0 0 14px">Complete an available offer to earn credits directly into your account. One successful task every hour.</div>
-            <button class="launch-btn" id="free-credit-btn" onclick="startFreeCredit()" style="background:linear-gradient(90deg,#16a34a,#22c55e);color:#fff"><i class="fa-solid fa-gift"></i> Free Credit</button>
-            <div id="free-credit-status" class="msg" style="margin-top:10px">Checking availability...</div>
+            <div class="card-head"><div class="card-ic"><i class="fa-brands fa-telegram"></i></div><div class="card-title">Free Credit By Telegram</div></div>
+            <div style="color:var(--muted,#999);font-size:12px;line-height:1.6;margin:0 0 14px">Join our Telegram community to get Free Credit updates.</div>
+            <a class="launch-btn" id="free-credit-telegram" href="https://t.me/diablo_apis" target="_blank" rel="noopener noreferrer" style="background:linear-gradient(90deg,#0088cc,#229ED9);color:#fff;text-decoration:none;justify-content:center">
+                <i class="fa-brands fa-telegram"></i> Free Credit By Telegram
+            </a>
         </div>
     </div>
 
@@ -1057,6 +1045,8 @@ body{position:relative!important;overscroll-behavior:none!important;padding:0!im
         </div>
         <button class="lm-foot-btn" type="button" id="lm-foot-btn" disabled>Launching...</button>
     </div>
+
+<footer style="text-align:center;padding:22px 12px 28px;color:var(--muted,#999);font-size:12px">Make By SIF4T Team DIABLO · <a href="https://t.me/diablo_apis" target="_blank" rel="noopener noreferrer" style="color:#229ED9;text-decoration:none"><i class="fa-brands fa-telegram"></i> Join Telegram</a></footer>
 </div>
 
 <script>
@@ -1117,7 +1107,6 @@ async function loadMe(){
         document.getElementById("acc-credits").innerText = d.credits;
         document.getElementById("avatar-uname").innerText = "@" + d.username;
         updateLaunchButton();
-        loadFreeCreditStatus();
     }catch(e){ location.href = "/"; }
 }
 
@@ -2239,53 +2228,17 @@ async function redeemCoupon(){
     }catch(e){ toast("Network error", "error"); }
 }
 
-// Free Credit — Offerwall.me
-let freeCreditCooldownUntil = 0;
-async function loadFreeCreditStatus(){
-    const btn = document.getElementById("free-credit-btn");
-    const status = document.getElementById("free-credit-status");
-    if(!btn || !status) return;
+// Free Credit By Telegram
+async function loadTelegramCreditLink(){
+    const link=document.getElementById("free-credit-telegram");
+    if(!link) return;
     try{
-        const r = await fetch("/api/user/free-credit/status");
-        const d = await r.json();
-        if(!d.ok){ status.className="msg err"; status.innerText=d.error||"Please login again."; btn.disabled=true; return; }
-        if(!d.enabled){ status.className="msg"; status.innerText="Free Credit is temporarily unavailable."; btn.disabled=true; return; }
-        freeCreditCooldownUntil = Number(d.cooldown_until||0) * 1000;
-        renderFreeCreditCooldown();
-    }catch(e){ status.className="msg err"; status.innerText="Could not check Free Credit status."; }
-}
-function renderFreeCreditCooldown(){
-    const btn=document.getElementById("free-credit-btn"), status=document.getElementById("free-credit-status");
-    if(!btn||!status) return;
-    const left=Math.max(0,Math.ceil((freeCreditCooldownUntil-Date.now())/1000));
-    if(left>0){
-        btn.disabled=true;
-        const h=String(Math.floor(left/3600)).padStart(2,"0"), m=String(Math.floor((left%3600)/60)).padStart(2,"0"), sec=String(left%60).padStart(2,"0");
-        status.className="msg"; status.innerText=`Next task available in ${h}:${m}:${sec}`;
-    }else{
-        btn.disabled=false; status.className="msg"; status.innerText="Available now — complete one task to earn credits.";
-    }
-}
-async function startFreeCredit(){
-    const btn=document.getElementById("free-credit-btn"), status=document.getElementById("free-credit-status");
-    if(btn.disabled) return;
-    // Open a tab synchronously from the click so the browser does not block it after the API call.
-    const offerTab=window.open("about:blank","_blank");
-    btn.disabled=true; status.className="msg"; status.innerText="Preparing your secure offerwall...";
-    try{
-        const r=await fetch("/api/user/free-credit/start",{method:"POST"});
+        const r=await fetch("/api/user/telegram-link",{credentials:"same-origin"});
         const d=await r.json();
-        if(!d.ok){
-            if(offerTab) offerTab.close();
-            if(d.cooldown_until){freeCreditCooldownUntil=Number(d.cooldown_until)*1000;renderFreeCreditCooldown();}
-            else {btn.disabled=false;status.className="msg err";status.innerText=d.error||"Unable to open Free Credit.";}
-            return;
-        }
-        if(offerTab) offerTab.location.replace(d.url);
-        else window.location.href=d.url;
-    }catch(e){if(offerTab)offerTab.close();btn.disabled=false;status.className="msg err";status.innerText="Network error. Please try again.";}
+        if(d.ok && d.url) link.href=d.url;
+    }catch(e){ /* retain the safe default Telegram link */ }
 }
-setInterval(renderFreeCreditCooldown,1000);
+loadTelegramCreditLink();
 
 // History
 async function loadHistory(){
@@ -2353,14 +2306,9 @@ document.addEventListener("click", e => {
     }
 });
 
-// Buy Credits → Telegram
-function openBuyCredits(){
-    window.open("https://t.me/Itz_Jahid_X", "_blank");
-}
-
 // Notice system
 function contactTelegram(){
-    window.open("https://t.me/Itz_Jahid_X", "_blank");
+    window.open("https://t.me/diablo_apis", "_blank", "noopener,noreferrer");
     closeNotice();
 }
 function closeNotice(){
